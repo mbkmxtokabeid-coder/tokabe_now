@@ -29,7 +29,7 @@ class PortofolioCategoryController extends Controller
             'tanggal'         => 'nullable|date',
             'klien'           => 'nullable|string|max:255',
             'lokasi'          => 'nullable|string|max:255',
-            'image'           => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
+            'image'           => 'nullable|image|mimes:jpg,jpeg,png,webp|max:10240',
         ]);
 
         // upload gambar
@@ -42,6 +42,7 @@ class PortofolioCategoryController extends Controller
 
         PortofolioCategory::create([
             'nama_kategori' => $nama_kategori,
+            'endpoint'      => PortofolioCategory::generateUniqueEndpoint($request->nama_kategori_id ?: ($request->nama_kategori_en ?? '')),
             'tanggal'       => $request->tanggal,
             'klien'         => $request->klien,
             'lokasi'        => $request->lokasi,
@@ -69,7 +70,7 @@ class PortofolioCategoryController extends Controller
             'tanggal'       => 'nullable|date',
             'klien'         => 'nullable|string|max:255',
             'lokasi'        => 'nullable|string|max:255',
-            'image'         => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
+            'image'         => 'nullable|image|mimes:jpg,jpeg,png,webp|max:10240',
         ]);
 
         $category = PortofolioCategory::findOrFail($id);
