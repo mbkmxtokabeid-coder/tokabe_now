@@ -25,6 +25,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
         const file = input.files[0];
         if (!file.type.startsWith('image/')) return;
+        // Lewati cropper untuk GIF agar animasi tidak berubah jadi gambar statis (canvas)
+        if (file.type === 'image/gif' || /\.gif$/i.test(file.name)) return;
 
         currentInput = input;
         currentFile = file;
