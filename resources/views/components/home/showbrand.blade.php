@@ -8,6 +8,63 @@
         -ms-overflow-style: none;
         scrollbar-width: none;
     }
+    .showbrand-card {
+        transition: transform 0.3s ease-out, box-shadow 0.3s ease-out;
+    }
+    .showbrand-card .showbrand-card-img {
+        transition: transform 0.7s ease;
+    }
+    .showbrand-card .showbrand-card-title-clamped {
+        min-height: 3.5rem;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+    }
+    .showbrand-card .showbrand-card-desc {
+        min-height: 4.5rem;
+        max-height: 4.5rem;
+        overflow: hidden;
+        transition: max-height 0.55s ease-in-out;
+        -webkit-mask-image: linear-gradient(to bottom, black 50%, transparent 100%);
+        mask-image: linear-gradient(to bottom, black 50%, transparent 100%);
+    }
+    @media (any-hover: hover) {
+        .showbrand-card:hover {
+            transform: translateY(-0.5rem);
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+        }
+        .showbrand-card:hover .showbrand-card-img {
+            transform: scale(1.1);
+        }
+        .showbrand-card:hover .showbrand-card-title-clamped {
+            display: block;
+            -webkit-line-clamp: unset;
+            overflow: visible;
+        }
+        .showbrand-card:hover .showbrand-card-desc {
+            max-height: 450px;
+            -webkit-mask-image: none;
+            mask-image: none;
+        }
+    }
+    .showbrand-card.is-expanded {
+        transform: translateY(-0.5rem);
+        box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+    }
+    .showbrand-card.is-expanded .showbrand-card-img {
+        transform: scale(1.1);
+    }
+    .showbrand-card.is-expanded .showbrand-card-title-clamped {
+        display: block;
+        -webkit-line-clamp: unset;
+        overflow: visible;
+    }
+    .showbrand-card.is-expanded .showbrand-card-desc {
+        max-height: 450px;
+        -webkit-mask-image: none;
+        mask-image: none;
+    }
 </style>
 
 <!-- Tabs -->
@@ -86,17 +143,13 @@
                 @php
                     $dTitle = is_array($d['title'] ?? '') ? (($d['title'][app()->getLocale()] ?? '') ?: ($d['title']['en'] ?? '') ?: ($d['title']['id'] ?? '')) : ($d['title'] ?? '');
                     $dDesc = is_array($d['description'] ?? '') ? (($d['description'][app()->getLocale()] ?? '') ?: ($d['description']['en'] ?? '') ?: ($d['description']['id'] ?? '')) : ($d['description'] ?? '');
+                    $isCover = ($d['image_fit'] ?? 'contain') === 'cover';
                 @endphp
                 <div class="w-full">
                     <!-- Actual interactive card -->
-                    <div x-data="{ expanded: false, isTouch: false }" 
-                         @touchstart="isTouch = true"
-                         @mouseenter="if (!isTouch) expanded = true"
-                         @mouseleave="if (!isTouch) expanded = false"
-                         @click="if (isTouch) expanded = !expanded"
-                         class="relative w-full bg-gradient-to-br from-[#2C1A0E] via-[#3D2514] to-[#2C1A0E] rounded-3xl shadow-xl overflow-hidden border border-white/10 transition-all duration-300 ease-out cursor-pointer flex flex-col"
-                         :class="expanded ? '-translate-y-2 shadow-2xl shadow-black/50' : ''">
-                        <div class="aspect-[2.3/1] overflow-hidden relative shrink-0 bg-white">
+                    <div onclick="if (!window.matchMedia('(any-hover: hover)').matches) this.classList.toggle('is-expanded')"
+                         class="showbrand-card relative w-full bg-gradient-to-br from-[#2C1A0E] via-[#3D2514] to-[#2C1A0E] rounded-3xl shadow-xl overflow-hidden border border-white/10 cursor-pointer flex flex-col">
+                        <div class="aspect-[2.3/1] overflow-hidden relative shrink-0 {{ $isCover ? 'bg-[#2C1A0E]' : 'bg-white' }}">
                             <!-- Premium Skeleton Loader -->
                             <div class="absolute inset-0 bg-gradient-to-br from-[#3E2718] to-[#2C1A0E] flex items-center justify-center skeleton-loader" style="z-index: 1;">
                                 <div class="absolute inset-0 bg-black/20 animate-pulse"></div>
@@ -105,21 +158,18 @@
                                     <div class="h-1.5 w-16 bg-[#D4A574]/20 rounded-full"></div>
                                 </div>
                             </div>
-                            <img src="{{ Str::startsWith($d['image_url'], 'http') ? $d['image_url'] : asset('storage/image_brand_details/' . $d['image_url']) }}" 
-                                class="w-full h-full object-contain transition-transform duration-700 relative" style="z-index: 2;"
-                                :class="expanded ? 'scale-110' : ''"
+                            <img src="{{ Str::startsWith($d['image_url'], 'http') ? $d['image_url'] : asset('storage/image_brand_details/' . $d['image_url']) }}"
+                                class="showbrand-card-img w-full h-full {{ $isCover ? 'object-cover' : 'object-contain' }} relative" style="z-index: 2;"
                                 onload="this.previousElementSibling.style.opacity='0'" loading="lazy"
-                                alt="{{ \App\Helpers\SeoHelper::getImageAlt('brand', $d['title'] ?? 'Brand Activity Detail') }}">
+                                alt="{{ \App\Helpers\SeoHelper::getImageAlt('brand', $dTitle ?: 'Brand Activity Detail') }}">
                         </div>
                         <div class="p-6 text-center flex flex-col flex-1">
                             @if($hasMain)
-                                <h3 class="text-xl font-bold text-white mb-2 uppercase tracking-tight transition-all duration-300">{{ $dTitle }}</h3>
+                                <h3 class="{{ $isCover ? 'showbrand-card-title-clamped' : '' }} text-xl font-bold text-white mb-2 uppercase tracking-tight leading-snug">{{ $dTitle }}</h3>
                             @else
-                                <h2 class="text-xl font-bold text-white mb-2 uppercase tracking-tight transition-all duration-300">{{ $dTitle }}</h2>
+                                <h2 class="{{ $isCover ? 'showbrand-card-title-clamped' : '' }} text-xl font-bold text-white mb-2 uppercase tracking-tight leading-snug">{{ $dTitle }}</h2>
                             @endif
-                            <div class="relative overflow-hidden transition-all duration-1000 ease-in-out" 
-                                 :class="expanded ? 'max-h-[250px]' : 'max-h-[4.5rem]'"
-                                 :style="expanded ? '' : '-webkit-mask-image: linear-gradient(to bottom, black 50%, transparent 100%); mask-image: linear-gradient(to bottom, black 50%, transparent 100%);'">
+                            <div class="showbrand-card-desc relative">
                                 <p class="text-gray-300 font-light pb-2">{{ $dDesc }}</p>
                             </div>
                         </div>
@@ -136,17 +186,13 @@
                 @php
                     $dTitle = is_array($d['title'] ?? '') ? (($d['title'][app()->getLocale()] ?? '') ?: ($d['title']['en'] ?? '') ?: ($d['title']['id'] ?? '')) : ($d['title'] ?? '');
                     $dDesc = is_array($d['description'] ?? '') ? (($d['description'][app()->getLocale()] ?? '') ?: ($d['description']['en'] ?? '') ?: ($d['description']['id'] ?? '')) : ($d['description'] ?? '');
+                    $isCover = ($d['image_fit'] ?? 'contain') === 'cover';
                 @endphp
                 <div class="w-full">
                     <!-- Actual interactive card -->
-                    <div x-data="{ expanded: false, isTouch: false }" 
-                         @touchstart="isTouch = true"
-                         @mouseenter="if (!isTouch) expanded = true"
-                         @mouseleave="if (!isTouch) expanded = false"
-                         @click="if (isTouch) expanded = !expanded"
-                         class="relative w-full bg-gradient-to-br from-[#2C1A0E] via-[#3D2514] to-[#2C1A0E] rounded-3xl shadow-xl overflow-hidden border border-white/10 transition-all duration-300 ease-out cursor-pointer flex flex-col"
-                         :class="expanded ? '-translate-y-2 shadow-2xl shadow-black/50' : ''">
-                        <div class="aspect-[2.3/1] overflow-hidden relative shrink-0 bg-white">
+                    <div onclick="if (!window.matchMedia('(any-hover: hover)').matches) this.classList.toggle('is-expanded')"
+                         class="showbrand-card relative w-full bg-gradient-to-br from-[#2C1A0E] via-[#3D2514] to-[#2C1A0E] rounded-3xl shadow-xl overflow-hidden border border-white/10 cursor-pointer flex flex-col">
+                        <div class="aspect-[2.3/1] overflow-hidden relative shrink-0 {{ $isCover ? 'bg-[#2C1A0E]' : 'bg-white' }}">
                             <!-- Premium Skeleton Loader -->
                             <div class="absolute inset-0 bg-gradient-to-br from-[#3E2718] to-[#2C1A0E] flex items-center justify-center skeleton-loader" style="z-index: 1;">
                                 <div class="absolute inset-0 bg-black/20 animate-pulse"></div>
@@ -155,21 +201,18 @@
                                     <div class="h-1.5 w-16 bg-[#D4A574]/20 rounded-full"></div>
                                 </div>
                             </div>
-                            <img src="{{ Str::startsWith($d['image_url'], 'http') ? $d['image_url'] : asset('storage/image_brand_details/' . $d['image_url']) }}" 
-                                class="w-full h-full object-contain transition-transform duration-700 relative" style="z-index: 2;"
-                                :class="expanded ? 'scale-110' : ''"
+                            <img src="{{ Str::startsWith($d['image_url'], 'http') ? $d['image_url'] : asset('storage/image_brand_details/' . $d['image_url']) }}"
+                                class="showbrand-card-img w-full h-full {{ $isCover ? 'object-cover' : 'object-contain' }} relative" style="z-index: 2;"
                                 onload="this.previousElementSibling.style.opacity='0'" loading="lazy"
-                                alt="{{ \App\Helpers\SeoHelper::getImageAlt('brand', $d['title'] ?? 'Brand Activity Detail') }}">
+                                alt="{{ \App\Helpers\SeoHelper::getImageAlt('brand', $dTitle ?: 'Brand Activity Detail') }}">
                         </div>
                         <div class="p-6 text-center flex flex-col flex-1">
                             @if($hasMain)
-                                <h3 class="text-xl font-bold text-white mb-2 uppercase tracking-tight transition-all duration-300">{{ $dTitle }}</h3>
+                                <h3 class="{{ $isCover ? 'showbrand-card-title-clamped' : '' }} text-xl font-bold text-white mb-2 uppercase tracking-tight leading-snug">{{ $dTitle }}</h3>
                             @else
-                                <h2 class="text-xl font-bold text-white mb-2 uppercase tracking-tight transition-all duration-300">{{ $dTitle }}</h2>
+                                <h2 class="{{ $isCover ? 'showbrand-card-title-clamped' : '' }} text-xl font-bold text-white mb-2 uppercase tracking-tight leading-snug">{{ $dTitle }}</h2>
                             @endif
-                            <div class="relative overflow-hidden transition-all duration-1000 ease-in-out" 
-                                 :class="expanded ? 'max-h-[250px]' : 'max-h-[4.5rem]'"
-                                 :style="expanded ? '' : '-webkit-mask-image: linear-gradient(to bottom, black 50%, transparent 100%); mask-image: linear-gradient(to bottom, black 50%, transparent 100%);'">
+                            <div class="showbrand-card-desc relative">
                                 <p class="text-gray-300 font-light pb-2">{{ $dDesc }}</p>
                             </div>
                         </div>
@@ -178,6 +221,19 @@
                 @endif
                 @endforeach
             </div>
+        </div>
+        @elseif (!$hasMain && !empty($brand->is_ooh_priority))
+        <div class="mt-4 max-w-2xl mx-auto text-center bg-gradient-to-br from-[#2C1A0E] via-[#3D2514] to-[#2C1A0E] rounded-3xl border border-white/10 p-10 shadow-xl">
+            <i class="fa-solid fa-map-location-dot text-3xl text-[#D4A574]/60 mb-3"></i>
+            <p class="text-gray-300 text-sm sm:text-base mb-5">
+                {{ __('Belum ada lokasi OOH unggulan yang dipilih untuk provinsi ini.') }}
+            </p>
+            @if(!empty($brand->empty_url))
+            <a href="{{ $brand->empty_url }}" class="inline-flex items-center justify-center px-6 py-3 bg-gradient-to-r from-[#C8902A] via-[#F0C97A] to-[#C8902A] text-[#1F1611] text-xs sm:text-sm font-bold uppercase tracking-wider rounded-full shadow-lg hover:scale-105 transition-transform">
+                <i class="fa-solid fa-location-dot mr-2"></i>
+                {{ __('Lihat Lokasi OOH') }}
+            </a>
+            @endif
         </div>
         @endif
 

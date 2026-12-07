@@ -205,6 +205,16 @@
                                                 </div>
 
                                                 <div class="col-lg-6 mb-3">
+                                                    <label class="form-label d-block">Priority (Layanan Service OOH)</label>
+                                                    <div class="form-check form-switch mt-2">
+                                                        <input class="form-check-input" type="checkbox" role="switch" id="editIsPriority" name="is_priority" value="1" {{ old('is_priority', $lokasiooh->is_priority) ? 'checked' : '' }}>
+                                                        <label class="form-check-label" for="editIsPriority">
+                                                            Tampilkan di halaman Layanan Service OOH (Maks. 6 per provinsi)
+                                                        </label>
+                                                    </div>
+                                                </div>
+
+                                                <div class="col-lg-6 mb-3">
                                                     <label class="form-label">Ganti Gambar (Kosongkan jika tidak ingin ganti)</label>
                                                     <input type="file" name="gambar" class="form-control" id="gambarInput" accept="image/*">
                                                     @error('gambar') <div class="text-danger small">{{ $message }}</div> @enderror
@@ -224,7 +234,7 @@
 
                                             <div class="mt-4 mb-3">
                                                 <button class="btn btn-warning text-dark font-weight-bold" type="submit">Update Data</button>
-                                                <a href="{{ route('lokasi-list-ooh', $lokasiooh->wilayah) }}" class="btn btn-secondary">Batal</a>
+                                                <a href="{{ route('provinsi-list-ooh', ['provinsi' => trim($lokasiooh->provinsi)]) }}" class="btn btn-secondary">Batal</a>
                                             </div>
                                         </form>
                                         <script>

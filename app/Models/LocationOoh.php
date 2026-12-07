@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
 
 class LocationOoh extends Model
 {
@@ -14,6 +15,11 @@ class LocationOoh extends Model
 
     protected $guarded = ['id'];
 
+    protected $casts = [
+        'is_priority' => 'boolean',
+        'priority_order' => 'integer',
+    ];
+
     // Remove casts because it breaks old string data
     // protected $casts = [
     //     'nama' => 'array',
@@ -22,8 +28,11 @@ class LocationOoh extends Model
 
     public function getNamaAttribute($value)
     {
-        if (empty($value)) return null;
+        if (empty($value)) {
+            return null;
+        }
         $decoded = json_decode($value, true);
+
         return json_last_error() === JSON_ERROR_NONE ? $decoded : $value;
     }
 
@@ -34,8 +43,11 @@ class LocationOoh extends Model
 
     public function getDeskripsiLokasiAttribute($value)
     {
-        if (empty($value)) return null;
+        if (empty($value)) {
+            return null;
+        }
         $decoded = json_decode($value, true);
+
         return json_last_error() === JSON_ERROR_NONE ? $decoded : $value;
     }
 
@@ -47,14 +59,14 @@ class LocationOoh extends Model
     protected static function booted()
     {
         static::saved(function () {
-            \Illuminate\Support\Facades\Cache::forget('homepage_data');
-            \Illuminate\Support\Facades\Cache::forget('sumatra_map_data_v3_id');
-            \Illuminate\Support\Facades\Cache::forget('sumatra_map_data_v3_en');
+            Cache::forget('homepage_data');
+            Cache::forget('sumatra_map_data_v3_id');
+            Cache::forget('sumatra_map_data_v3_en');
         });
         static::deleted(function () {
-            \Illuminate\Support\Facades\Cache::forget('homepage_data');
-            \Illuminate\Support\Facades\Cache::forget('sumatra_map_data_v3_id');
-            \Illuminate\Support\Facades\Cache::forget('sumatra_map_data_v3_en');
+            Cache::forget('homepage_data');
+            Cache::forget('sumatra_map_data_v3_id');
+            Cache::forget('sumatra_map_data_v3_en');
         });
     }
 }

@@ -16,22 +16,224 @@ use Intervention\Image\Drivers\Gd\Driver;
 
 class LokasioohController extends Controller
 {
+    public const MAX_PRIORITY_PER_PROVINCE = 6;
+
+    public const PROVINCE_ORDER = [
+        'Aceh',
+        'Sumatera Utara',
+        'Sumatera Barat',
+        'Riau',
+        'Kepulauan Riau',
+        'Bengkulu',
+        'Jambi',
+        'Sumatera Selatan',
+        'Bangka Belitung',
+        'Lampung',
+    ];
+
     public function index($wilayah)
     {
-        $lokasiooh = Lokasiooh::whereRaw('LOWER(wilayah) = ?', [strtolower(trim($wilayah))])->get();
-        return view('admin.lokasiooh.index', compact('lokasiooh', 'wilayah'));
+        $first = Lokasiooh::whereRaw('LOWER(TRIM(wilayah)) = ?', [strtolower(trim($wilayah))])->first();
+        if ($first && !empty($first->provinsi)) {
+            return redirect()->route('provinsi-list-ooh', [
+                'provinsi' => trim($first->provinsi),
+                'wilayah' => trim($first->wilayah),
+            ]);
+        }
+
+        return redirect()->route('wilayah-list-ooh');
+    }
+
+    public function byProvinsi(Request $request, $provinsi)
+    {
+        $provinsiParam = trim(urldecode($provinsi));
+
+        $lokasiooh = Lokasiooh::whereRaw('LOWER(TRIM(provinsi)) = ?', [strtolower($provinsiParam)])
+            ->orderByDesc('is_priority')
+            ->orderByRaw('CASE WHEN priority_order IS NULL THEN 999 ELSE priority_order END ASC')
+            ->orderBy('wilayah')
+            ->orderByDesc('id')
+            ->get();
+
+        $provinsiDisplay = $lokasiooh->first()?->provinsi
+            ? trim($lokasiooh->first()->provinsi)
+            : $provinsiParam;
+
+        $wilayahList = $lokasiooh
+            ->groupBy(fn ($item) => strtolower(trim((string) $item->wilayah)))
+            ->map(function ($group) {
+                $label = trim((string) ($group->first()->wilayah ?? ''));
+                return (object) [
+                    'wilayah' => $label !== '' ? $label : 'Lainnya',
+                    'jumlah' => $group->count(),
+                    'priority_count' => $group->where('is_priority', true)->count(),
+                ];
+            })
+            ->sortBy('wilayah', SORT_NATURAL | SORT_FLAG_CASE)
+            ->values();
+
+        $priorityCount = $lokasiooh->where('is_priority', true)->count();
+        $maxPriority = self::MAX_PRIORITY_PER_PROVINCE;
+        $selectedWilayah = trim((string) $request->query('wilayah', ''));
+
+        return view('admin.lokasiooh.index', compact(
+            'lokasiooh',
+            'provinsiDisplay',
+            'wilayahList',
+            'priorityCount',
+            'maxPriority',
+            'selectedWilayah'
+        ));
+    }
+
+    /**
+     * Re-sequence priority_order (1..N) for all active priority items in a province.
+     * Returns an associative array of [id => priority_order].
+     */
+    private function normalizeProvincePriorityOrder(string $provinsi): array
+    {
+        $provinsiKey = strtolower(trim($provinsi));
+        if ($provinsiKey === '') {
+            return [];
+        }
+
+        $items = Lokasiooh::whereRaw('LOWER(TRIM(provinsi)) = ?', [$provinsiKey])
+            ->where('is_priority', true)
+            ->orderByRaw('CASE WHEN priority_order IS NULL THEN 999 ELSE priority_order END ASC')
+            ->orderBy('id', 'asc')
+            ->lockForUpdate()
+            ->get();
+
+        $orders = [];
+        $rank = 1;
+        foreach ($items as $item) {
+            if ((int) $item->priority_order !== $rank) {
+                $item->priority_order = $rank;
+                $item->save();
+            }
+            $orders[$item->id] = $rank;
+            $rank++;
+        }
+
+        // Ensure non-priority rows in this province have null priority_order
+        Lokasiooh::whereRaw('LOWER(TRIM(provinsi)) = ?', [$provinsiKey])
+            ->where('is_priority', false)
+            ->whereNotNull('priority_order')
+            ->update(['priority_order' => null]);
+
+        return $orders;
+    }
+
+    public function togglePriority(Request $request, $id)
+    {
+        $maxPriority = self::MAX_PRIORITY_PER_PROVINCE;
+
+        $result = DB::transaction(function () use ($request, $id, $maxPriority) {
+            $lokasiooh = Lokasiooh::lockForUpdate()->findOrFail($id);
+            $provinsiKey = strtolower(trim((string) $lokasiooh->provinsi));
+
+            $targetState = $request->has('is_priority')
+                ? filter_var($request->input('is_priority'), FILTER_VALIDATE_BOOLEAN)
+                : !$lokasiooh->is_priority;
+
+            if ($targetState) {
+                $existingPriorities = Lokasiooh::whereRaw('LOWER(TRIM(provinsi)) = ?', [$provinsiKey])
+                    ->where('is_priority', true)
+                    ->where('id', '!=', $lokasiooh->id)
+                    ->lockForUpdate()
+                    ->get();
+
+                $currentCount = $existingPriorities->count();
+
+                if ($currentCount >= $maxPriority) {
+                    return [
+                        'status' => 422,
+                        'body' => [
+                            'success' => false,
+                            'is_priority' => false,
+                            'priority_order' => null,
+                            'priority_count' => $currentCount,
+                            'max_priority' => $maxPriority,
+                            'message' => "Maksimal {$maxPriority} item OOH priority untuk provinsi {$lokasiooh->provinsi}. Nonaktifkan salah satu terlebih dahulu.",
+                        ],
+                    ];
+                }
+
+                $maxOrder = (int) ($existingPriorities->max('priority_order') ?? $currentCount);
+                $lokasiooh->is_priority = true;
+                $lokasiooh->priority_order = $lokasiooh->priority_order ?: ($maxOrder + 1);
+                $lokasiooh->save();
+            } else {
+                $lokasiooh->is_priority = false;
+                $lokasiooh->priority_order = null;
+                $lokasiooh->save();
+            }
+
+            $priorityOrders = $this->normalizeProvincePriorityOrder((string) $lokasiooh->provinsi);
+            $newCount = count($priorityOrders);
+            $assignedOrder = $priorityOrders[$lokasiooh->id] ?? null;
+
+            return [
+                'status' => 200,
+                'body' => [
+                    'success' => true,
+                    'is_priority' => (bool) $lokasiooh->is_priority,
+                    'priority_order' => $assignedOrder,
+                    'priority_orders' => $priorityOrders,
+                    'priority_count' => $newCount,
+                    'max_priority' => $maxPriority,
+                    'message' => $targetState
+                        ? "Lokasi OOH diaktifkan sebagai Priority #{$assignedOrder} ({$newCount}/{$maxPriority})."
+                        : "Lokasi OOH dinonaktifkan dari Priority ({$newCount}/{$maxPriority}).",
+                ],
+            ];
+        });
+
+        return response()->json($result['body'], $result['status']);
     }
 
     public function edit($id)
     {
-        $lokasiooh = Lokasiooh::find($id);
+        $lokasiooh = Lokasiooh::findOrFail($id);
         return view('admin.lokasiooh.update-lokasiooh', compact('lokasiooh'));
     }
 
     public function wilayah()
     {
-        $lokasiooh = DB::table('lokasioohs')->selectRaw('LOWER(wilayah) as wilayah, COUNT(*) as jumlah')->groupBy('wilayah')->get();
-        return view('admin.lokasiooh.list-wilayah', compact('lokasiooh'));
+        $rows = Lokasiooh::select('provinsi', 'wilayah', 'is_priority')->get();
+
+        $grouped = $rows
+            ->filter(fn ($row) => trim((string) $row->provinsi) !== '')
+            ->groupBy(fn ($row) => strtolower(trim((string) $row->provinsi)))
+            ->map(function ($items) {
+                $provinsiName = trim((string) $items->first()->provinsi);
+                $wilayahNames = $items
+                    ->map(fn ($i) => trim((string) $i->wilayah))
+                    ->filter()
+                    ->unique(fn ($w) => strtolower($w))
+                    ->sort(SORT_NATURAL | SORT_FLAG_CASE)
+                    ->values();
+
+                return (object) [
+                    'provinsi' => $provinsiName,
+                    'jumlah' => $items->count(),
+                    'jumlah_wilayah' => $wilayahNames->count(),
+                    'jumlah_priority' => $items->where('is_priority', true)->count(),
+                    'wilayah_names' => $wilayahNames,
+                ];
+            });
+
+        $orderLookup = array_flip(array_map('strtolower', self::PROVINCE_ORDER));
+
+        $provinces = $grouped->sortBy(function ($item) use ($orderLookup) {
+            $key = strtolower($item->provinsi);
+            return isset($orderLookup[$key]) ? sprintf('%03d', $orderLookup[$key]) : '999_' . $key;
+        })->values();
+
+        $maxPriority = self::MAX_PRIORITY_PER_PROVINCE;
+        $totalOoh = $rows->count();
+
+        return view('admin.lokasiooh.list-wilayah', compact('provinces', 'maxPriority', 'totalOoh'));
     }
 
     public function create()
@@ -67,6 +269,22 @@ class LokasioohController extends Controller
             }
         }
 
+        $isPriority = $request->boolean('is_priority');
+        $nextPriorityOrder = null;
+        if ($isPriority) {
+            $provinsiKey = strtolower(trim((string) $request->provinsi));
+            $priorityCount = Lokasiooh::whereRaw('LOWER(TRIM(provinsi)) = ?', [$provinsiKey])
+                ->where('is_priority', true)
+                ->count();
+            if ($priorityCount >= self::MAX_PRIORITY_PER_PROVINCE) {
+                return redirect()->back()->withInput()->with('error', 'Maksimal ' . self::MAX_PRIORITY_PER_PROVINCE . ' lokasi OOH priority per provinsi untuk halaman Layanan Service OOH.');
+            }
+            $maxOrder = (int) (Lokasiooh::whereRaw('LOWER(TRIM(provinsi)) = ?', [$provinsiKey])
+                ->where('is_priority', true)
+                ->max('priority_order') ?? $priorityCount);
+            $nextPriorityOrder = $maxOrder + 1;
+        }
+
         $lokasiooh = new Lokasiooh();
         
         $lokasiooh->nama = [
@@ -80,13 +298,15 @@ class LokasioohController extends Controller
 
         $lokasiooh->koordinat = $request->koordinat;
         $lokasiooh->wilayah = trim($request->wilayah);
-        $lokasiooh->provinsi = $request->provinsi;
+        $lokasiooh->provinsi = trim($request->provinsi);
         $lokasiooh->media = $request->media;
         $lokasiooh->size = $request->size;
         $lokasiooh->type = $request->type;
         [$lokasiooh->motor, $lokasiooh->mobil, $lokasiooh->daily_total_traffic] = $this->resolveTrafficProportion($request);
         $lokasiooh->lighting = $request->lighting;
         $lokasiooh->status = $request->status ?? 'Tidak aktif';
+        $lokasiooh->is_priority = $isPriority;
+        $lokasiooh->priority_order = $nextPriorityOrder;
         $lokasiooh->availability = $request->availability ?? 'Available';
 
         if ($request->hasFile('gambar')) {
@@ -110,8 +330,11 @@ class LokasioohController extends Controller
         }
 
         $lokasiooh->save();
+        if ($isPriority) {
+            DB::transaction(fn () => $this->normalizeProvincePriorityOrder((string) $lokasiooh->provinsi));
+        }
         \Illuminate\Support\Facades\Cache::forget('homepage_data');
-        return redirect('/admin/lokasiooh-list/' . trim($lokasiooh->wilayah))->with('success', 'Kamu berhasil menambahkan Lokasi baru!');
+        return redirect()->route('provinsi-list-ooh', ['provinsi' => trim($lokasiooh->provinsi)])->with('success', 'Kamu berhasil menambahkan Lokasi baru!');
     }
 
     public function updateLokasiooh(Request $request, $id)
@@ -143,6 +366,33 @@ class LokasioohController extends Controller
             }
         }
 
+        $oldProvinsi = trim((string) $lokasiooh->provinsi);
+        $newProvinsi = trim((string) $request->provinsi);
+        $provinsiChanged = strtolower($oldProvinsi) !== strtolower($newProvinsi);
+        $wasPriority = (bool) $lokasiooh->is_priority;
+
+        $isPriority = $request->boolean('is_priority');
+        $newPriorityOrder = $lokasiooh->priority_order;
+        if ($isPriority) {
+            $provinsiKey = strtolower($newProvinsi);
+            $priorityCount = Lokasiooh::whereRaw('LOWER(TRIM(provinsi)) = ?', [$provinsiKey])
+                ->where('is_priority', true)
+                ->where('id', '!=', $id)
+                ->count();
+            if ($priorityCount >= self::MAX_PRIORITY_PER_PROVINCE) {
+                return redirect()->back()->withInput()->with('error', 'Maksimal ' . self::MAX_PRIORITY_PER_PROVINCE . ' lokasi OOH priority per provinsi untuk halaman Layanan Service OOH.');
+            }
+            if (!$wasPriority || $provinsiChanged || !$newPriorityOrder) {
+                $maxOrder = (int) (Lokasiooh::whereRaw('LOWER(TRIM(provinsi)) = ?', [$provinsiKey])
+                    ->where('is_priority', true)
+                    ->where('id', '!=', $id)
+                    ->max('priority_order') ?? $priorityCount);
+                $newPriorityOrder = $maxOrder + 1;
+            }
+        } else {
+            $newPriorityOrder = null;
+        }
+
         $lokasiooh->nama = [
             'id' => $request->nama_id,
             'en' => $request->nama_en
@@ -159,8 +409,10 @@ class LokasioohController extends Controller
         $lokasiooh->type = $request->type;
         [$lokasiooh->motor, $lokasiooh->mobil, $lokasiooh->daily_total_traffic] = $this->resolveTrafficProportion($request, $lokasiooh);
         $lokasiooh->status = $request->status ?? 'Tidak aktif';
+        $lokasiooh->is_priority = $isPriority;
+        $lokasiooh->priority_order = $newPriorityOrder;
         $lokasiooh->availability = $request->availability ?? 'Available';
-        $lokasiooh->provinsi = $request->provinsi;
+        $lokasiooh->provinsi = $newProvinsi;
         $lokasiooh->lighting = $request->lighting;
 
         if ($request->hasFile('gambar')) {
@@ -188,8 +440,18 @@ class LokasioohController extends Controller
         }
 
         $lokasiooh->save();
+        if ($wasPriority || $isPriority) {
+            DB::transaction(function () use ($oldProvinsi, $newProvinsi, $provinsiChanged) {
+                if ($provinsiChanged && $oldProvinsi !== '') {
+                    $this->normalizeProvincePriorityOrder($oldProvinsi);
+                }
+                if ($newProvinsi !== '') {
+                    $this->normalizeProvincePriorityOrder($newProvinsi);
+                }
+            });
+        }
         \Illuminate\Support\Facades\Cache::forget('homepage_data');
-        return redirect('/admin/lokasiooh-list/' . trim($lokasiooh->wilayah))->with('success', 'Kamu berhasil meng-update lokasi!');
+        return redirect()->route('provinsi-list-ooh', ['provinsi' => trim($lokasiooh->provinsi)])->with('success', 'Kamu berhasil meng-update lokasi!');
     }
 
     public function delete($id)
@@ -200,21 +462,25 @@ class LokasioohController extends Controller
             return redirect()->back()->with('delete', 'Data lokasi tidak ditemukan.');
         }
 
-        $wilayah = $lokasiooh->wilayah;
+        $provinsi = trim((string) $lokasiooh->provinsi);
+        $wasPriority = (bool) $lokasiooh->is_priority;
 
         if ($lokasiooh->gambar && Storage::disk('public')->exists('image_lokasiooh/' . $lokasiooh->gambar)) {
             Storage::disk('public')->delete('image_lokasiooh/' . $lokasiooh->gambar);
         }
 
         $lokasiooh->delete();
+        if ($wasPriority && $provinsi !== '') {
+            DB::transaction(fn () => $this->normalizeProvincePriorityOrder($provinsi));
+        }
         \Illuminate\Support\Facades\Cache::forget('homepage_data');
 
-        $remainingLocations = Lokasiooh::where('wilayah', $wilayah)->exists();
+        $remainingInProvince = Lokasiooh::whereRaw('LOWER(TRIM(provinsi)) = ?', [strtolower($provinsi)])->exists();
 
-        if ($remainingLocations) {
-            return redirect('/admin/lokasiooh-list/' . $wilayah)->with('delete', 'Kamu berhasil menghapus lokasi!');
+        if ($remainingInProvince && $provinsi !== '') {
+            return redirect()->route('provinsi-list-ooh', ['provinsi' => $provinsi])->with('delete', 'Kamu berhasil menghapus lokasi!');
         } else {
-            return redirect('/admin/lokasiooh-wilayah')->with('delete', 'Kamu berhasil menghapus lokasi, tetapi wilayah tersebut kosong!');
+            return redirect()->route('wilayah-list-ooh')->with('delete', 'Kamu berhasil menghapus lokasi, dan provinsi tersebut kini kosong!');
         }
     }
 

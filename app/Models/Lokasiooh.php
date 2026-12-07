@@ -15,6 +15,11 @@ class Lokasiooh extends Model
 
     protected $guarded = ['id'];
 
+    protected $casts = [
+        'is_priority' => 'boolean',
+        'priority_order' => 'integer',
+    ];
+
     public function getNamaAttribute($value)
     {
         if (empty($value)) return null;
@@ -52,6 +57,10 @@ class Lokasiooh extends Model
     protected static function booted()
     {
         static::saving(function ($lokasiooh) {
+            // Hanya generate ulang slug jika slug kosong atau nama berubah
+            if (!empty($lokasiooh->slug) && !$lokasiooh->isDirty('nama')) {
+                return;
+            }
             // Ambil nama ID (karena nama berbentuk JSON/array)
             $namaString = is_array($lokasiooh->nama) 
                 ? ($lokasiooh->nama['id'] ?? reset($lokasiooh->nama)) 

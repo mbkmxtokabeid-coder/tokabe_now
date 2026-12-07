@@ -73,6 +73,8 @@ Route::middleware(['auth'])->group(function () {
 
     // Lokasi OOH
     Route::get('/admin/lokasiooh-wilayah', [LokasioohController::class, 'wilayah'])->name('wilayah-list-ooh');
+    Route::get('/admin/lokasiooh-provinsi/{provinsi}', [LokasioohController::class, 'byProvinsi'])->name('provinsi-list-ooh');
+    Route::patch('/admin/lokasiooh/{id}/toggle-priority', [LokasioohController::class, 'togglePriority'])->name('toggle-priority-ooh');
     Route::get('/admin/lokasiooh-list/{wilayah}', [LokasioohController::class, 'index'])->name('lokasi-list-ooh');
     Route::get('/admin/lokasiooh/create', [LokasioohController::class, 'create'])->name('create-OOH');
     Route::post('/admin/lokasiooh/create', [LokasioohController::class, 'createLokasiooh'])->name('createLokasiooh');

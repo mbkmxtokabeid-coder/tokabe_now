@@ -312,11 +312,76 @@ class HomeController extends Controller
     public function showService(Request $request, $endpoint)
     {
         $service = \App\Models\Service::where('endpoint', $endpoint)->firstorFail();
-        $userAgent = $request->userAgent() ?? '';
-        $isMobile = preg_match("/(android|bb\d+|meego).+mobile|avantgo|bada\/|blackberry|blazer|compal|elaine|fennec|hiptop|iemobile|ip(hone|od)|iris|kindle|lge |maemo|midp|mmp|mobile.+firefox|netfront|opera m(ob|in)i|palm( os)?|phone|p(ixi|re)\/|plucker|pocket|psp|series(4|6)0|symbian|treo|up\.(browser|link)|vodafone|wap|windows ce|xda|xiino/i", $userAgent);
-        $limit = 12;
-        $items = collect([]);
         $idServices = $service->id;
+
+        if ($service->endpoint === 'advertising-ooh') {
+            $provinceOrder = \App\Http\Controllers\Admin\LokasioohController::PROVINCE_ORDER;
+            $maxPriority = \App\Http\Controllers\Admin\LokasioohController::MAX_PRIORITY_PER_PROVINCE;
+
+            $dbProvinces = \App\Models\Lokasiooh::select('provinsi')
+                ->whereNotNull('provinsi')
+                ->where('provinsi', '!=', '')
+                ->get()
+                ->map(fn ($row) => trim((string) $row->provinsi))
+                ->unique(fn ($p) => strtolower($p))
+                ->values();
+
+            $orderLookup = array_flip(array_map('strtolower', $provinceOrder));
+            $orderedProvinces = $dbProvinces->sortBy(function ($prov) use ($orderLookup) {
+                $key = strtolower($prov);
+                return isset($orderLookup[$key]) ? sprintf('%03d', $orderLookup[$key]) : '999_' . $key;
+            })->values();
+
+            if ($orderedProvinces->isEmpty()) {
+                $orderedProvinces = collect($provinceOrder);
+            }
+
+            $priorityOohByProv = \App\Models\Lokasiooh::where('is_priority', true)
+                ->orderByRaw('CASE WHEN priority_order IS NULL THEN 999 ELSE priority_order END ASC')
+                ->orderBy('id', 'asc')
+                ->get()
+                ->groupBy(fn ($item) => strtolower(trim((string) $item->provinsi)));
+
+            $brands = $orderedProvinces->map(function ($prov, $index) use ($priorityOohByProv, $maxPriority) {
+                $items = $priorityOohByProv->get(strtolower($prov), collect())->take($maxPriority);
+
+                return (object) [
+                    'id' => $index + 1,
+                    'tab_title' => [
+                        'id' => $prov,
+                        'en' => __($prov, [], 'en'),
+                    ],
+                    'has_main' => false,
+                    'nama_brand' => $prov,
+                    'judul' => '',
+                    'deskripsi' => '',
+                    'gambar' => '',
+                    'is_ooh_priority' => true,
+                    'empty_url' => route('periklanan.show', ['endpoint' => 'advertising-ooh', 'provinsi' => $prov]),
+                    'detail' => $items->map(function ($ooh) {
+                        $imgFile = $ooh->getRawOriginal('gambar') ?? '';
+                        return [
+                            'title' => $ooh->nama,
+                            'description' => $ooh->deskripsi_lokasi,
+                            'image_url' => !empty($imgFile)
+                                ? (\Illuminate\Support\Str::startsWith($imgFile, 'http')
+                                    ? $imgFile
+                                    : asset('storage/image_lokasiooh/' . $imgFile))
+                                : 'https://images.unsplash.com/photo-1556761175-b413da4baf72?q=80&w=600&auto=format&fit=crop',
+                            'image_fit' => 'cover',
+                        ];
+                    })->values()->toArray(),
+                ];
+            });
+
+            $activeTab = (int) $request->query('tab', 0);
+            if ($activeTab < 0 || $activeTab >= $brands->count()) {
+                $activeTab = 0;
+            }
+
+            return view('services.detail', compact('service', 'brands', 'activeTab'));
+        }
+
         $categories = \App\Models\ServiceCategory::with('serviceDetails')->where('service_id', $idServices)->get();
         $portfolioCategories = \App\Models\PortofolioCategory::all();
         $servicePortfolio = $this->resolvePortfolioTarget($service, null, $portfolioCategories);

@@ -199,6 +199,16 @@
                                                 </div>
 
                                                 <div class="col-lg-6 mb-3">
+                                                    <label class="form-label d-block">Priority (Layanan Service OOH)</label>
+                                                    <div class="form-check form-switch mt-2">
+                                                        <input class="form-check-input" type="checkbox" role="switch" id="createIsPriority" name="is_priority" value="1" {{ old('is_priority') ? 'checked' : '' }}>
+                                                        <label class="form-check-label" for="createIsPriority">
+                                                            Tampilkan di halaman Layanan Service OOH (Maks. 6 per provinsi)
+                                                        </label>
+                                                    </div>
+                                                </div>
+
+                                                <div class="col-lg-6 mb-3">
                                                     <label class="form-label">OOH Picture</label>
                                                     <input type="file" name="gambar" class="form-control" id="gambarInput" accept="image/*">
                                                     @error('gambar') <div class="text-danger small">{{ $message }}</div> @enderror
